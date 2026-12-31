@@ -243,6 +243,14 @@
  .widget-panel:before{height:92px!important;width:100%!important}
  .widget-panel:after{top:96px!important}
 }
+/* Manual widget controls: drag handle + corner resize, with independent saved layout. */
+.widget-panel{position:relative!important;touch-action:pan-y;}
+.widget-panel .widget-drag-handle{position:absolute;right:9px;top:8px;z-index:15;border:1px solid rgba(255,255,255,.65);background:rgba(20,45,35,.82);color:#fff;border-radius:8px;padding:5px 8px;min-width:34px;min-height:32px;cursor:grab;touch-action:none;font-size:16px;line-height:1;}
+.widget-panel .widget-drag-handle:active{cursor:grabbing}
+.widget-panel .widget-resize-handle{position:absolute;right:3px;bottom:3px;z-index:16;width:28px;height:28px;border:0;border-radius:8px;background:#17452f;color:#fff;font-size:20px;font-weight:bold;line-height:24px;cursor:nwse-resize;touch-action:none;box-shadow:0 1px 5px #0003}
+.widget-panel.widget-being-dragged{opacity:.55;outline:2px dashed #287653;z-index:20}
+.widget-panel.widget-drop-target{outline:2px solid #287653}
+.widget-panel .widget-panel-hint{font-size:10px;opacity:.8;position:absolute;right:42px;top:17px;z-index:14;pointer-events:none}
 @media(max-width:360px){.widget-grid{gap:8px!important}.widget-grid>.widget-panel{padding-left:9px!important;padding-right:9px!important}.widget-panel .resize-menu{left:5px!important;right:5px!important;max-width:calc(100% - 10px)!important}.widget-panel .resize-menu button{padding:6px!important;font-size:10px!important}}
 </style>
 
@@ -325,7 +333,13 @@ function head(t,d,btn=''){const low=String(t).toLowerCase();let kind='farm';if(/
 function tbl(h,rows){return `<div class="tablewrap"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td class="empty" colspan="${h.length}">No records yet. Add your first record.</td></tr>`}</tbody></table></div>`}
 function navigate(target){page=target;render()}
 function render(){document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));document.getElementById('pageTitle').textContent=titles[page];document.getElementById('view').innerHTML=({dashboard,ledger,livestock,crops,schedule,health,inventory,reports,settings,weather,markets,learning,assistant,community,profile})[page]();if(page==='ledger')drawLedgerCharts();if(page==='dashboard'){wireDashboardWidgets();loadDashboardWeather()}}
-function wireDashboardWidgets(){const grid=document.querySelector('.widget-grid');if(!grid||grid.dataset.wired)return;grid.dataset.wired='1';grid.addEventListener('click',e=>{const tile=e.target.closest('[data-open-page]');if(!tile||e.target.closest('button,a,input,select,textarea,.resize-menu'))return;navigate(tile.dataset.openPage)});grid.addEventListener('keydown',e=>{const tile=e.target.closest('[data-open-page]');if(tile&&(e.key==='Enter'||e.key===' ')){if(e.target!==tile)return;e.preventDefault();navigate(tile.dataset.openPage)}})}
+function wireDashboardWidgets(){const grid=document.querySelector('.widget-grid');if(!grid)return;if(!grid.dataset.wired){grid.dataset.wired='1';grid.addEventListener('click',e=>{const tile=e.target.closest('[data-open-page]');if(!tile||e.target.closest('button,a,input,select,textarea,.resize-menu,.widget-drag-handle,.widget-resize-handle'))return;navigate(tile.dataset.openPage)});grid.addEventListener('keydown',e=>{const tile=e.target.closest('[data-open-page]');if(tile&&(e.key==='Enter'||e.key===' ')){if(e.target!==tile)return;e.preventDefault();navigate(tile.dataset.openPage)}})}enableManualWidgetLayout(grid)}
+function enableManualWidgetLayout(grid){if(grid.dataset.manualLayout==='1')return;grid.dataset.manualLayout='1';const key='myFarmLedgerWidgetLayoutV2';let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{};const tiles=[...grid.querySelectorAll('.widget-panel')];const tileKey=t=>[...t.classList].find(c=>c.startsWith('widget-')&&c!=='widget-panel')||'widget-'+tiles.indexOf(t);const persist=()=>{const state={order:[...grid.querySelectorAll('.widget-panel')].map(tileKey),sizes:{}};[...grid.querySelectorAll('.widget-panel')].forEach(t=>{state.sizes[tileKey(t)]={cols:t.dataset.userCols||'',height:t.dataset.userHeight||''}});try{localStorage.setItem(key,JSON.stringify(state))}catch{}};
+if(saved.sizes){tiles.forEach(t=>{const z=saved.sizes[tileKey(t)];if(z){if(z.cols){t.dataset.userCols=z.cols;t.style.setProperty('grid-column','span '+z.cols,'important')}if(z.height){t.dataset.userHeight=z.height;t.style.setProperty('min-height',z.height+'px','important')}}})}if(Array.isArray(saved.order)){saved.order.forEach(k=>{const t=tiles.find(x=>tileKey(x)===k);if(t)grid.appendChild(t)})}
+ tiles.forEach(tile=>{if(tile.querySelector('.widget-drag-handle'))return;const drag=document.createElement('button');drag.type='button';drag.className='widget-drag-handle';drag.title='Hold and drag to move this widget';drag.setAttribute('aria-label','Move widget');drag.textContent='⠿';drag.addEventListener('click',e=>e.stopPropagation());tile.appendChild(drag);const grip=document.createElement('button');grip.type='button';grip.className='widget-resize-handle';grip.title='Drag to resize';grip.setAttribute('aria-label','Resize widget');grip.textContent='↘';grip.addEventListener('click',e=>e.stopPropagation());tile.appendChild(grip);
+ drag.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();drag.setPointerCapture?.(e.pointerId);tile.classList.add('widget-being-dragged');const startX=e.clientX,startY=e.clientY;let moved=false;const move=ev=>{if(Math.abs(ev.clientX-startX)+Math.abs(ev.clientY-startY)>8)moved=true;const under=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('.widget-panel');grid.querySelectorAll('.widget-drop-target').forEach(x=>x.classList.remove('widget-drop-target'));if(under&&under!==tile){under.classList.add('widget-drop-target');const r=under.getBoundingClientRect();if(ev.clientY<r.top+r.height/2)grid.insertBefore(tile,under);else grid.insertBefore(tile,under.nextSibling)}};const end=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);tile.classList.remove('widget-being-dragged');grid.querySelectorAll('.widget-drop-target').forEach(x=>x.classList.remove('widget-drop-target'));if(moved)persist()};window.addEventListener('pointermove',move,{passive:true});window.addEventListener('pointerup',end,{once:true});window.addEventListener('pointercancel',end,{once:true})});
+ grip.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();grip.setPointerCapture?.(e.pointerId);const startX=e.clientX,startY=e.clientY,rect=tile.getBoundingClientRect();const colGap=parseFloat(getComputedStyle(grid).columnGap)||10;const colWidth=(grid.clientWidth-colGap*(getComputedStyle(grid).gridTemplateColumns.split(' ').length-1))/Math.max(1,getComputedStyle(grid).gridTemplateColumns.split(' ').length);const mobile=matchMedia('(max-width:700px)').matches;const maxCols=mobile?2:6;const startCols=Number(tile.dataset.userCols||Math.max(1,Math.round(rect.width/(colWidth+colGap))));const startHeight=Number(tile.dataset.userHeight||Math.round(rect.height));const move=ev=>{const dx=ev.clientX-startX,dy=ev.clientY-startY;const cols=Math.max(1,Math.min(maxCols,Math.round(startCols+dx/(colWidth+colGap))));const height=Math.max(130,Math.min(700,Math.round(startHeight+dy)));tile.dataset.userCols=String(cols);tile.dataset.userHeight=String(height);tile.style.setProperty('grid-column','span '+cols,'important');tile.style.setProperty('min-height',height+'px','important')};const end=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',end);window.removeEventListener('pointercancel',end);persist()};window.addEventListener('pointermove',move,{passive:true});window.addEventListener('pointerup',end,{once:true});window.addEventListener('pointercancel',end,{once:true})});
+ });} 
 async function loadDashboardWeather(){const box=document.querySelector('.widget-weather .weather-summary');if(!box||!navigator.onLine)return;try{const r=await fetch('https://api.open-meteo.com/v1/forecast?latitude=0.3476&longitude=32.5825&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Africa%2FKampala&forecast_days=3');if(!r.ok)throw Error('forecast unavailable');const j=await r.json(),c=j.current,d=j.daily;const code=Number(c.weather_code);const label=code===0?'Clear':code<=3?'Partly cloudy':code<=48?'Foggy':code<=67?'Rain':code<=77?'Snow':code<=82?'Showers':code<=86?'Snow showers':code<=99?'Thunderstorms':'Current conditions';box.innerHTML='<b>Kampala, Uganda</b><div class="weather-current"><strong>'+Math.round(c.temperature_2m)+'°C</strong><span>'+label+'</span></div><div class="muted">Feels like '+Math.round(c.apparent_temperature)+'°C · Humidity '+Math.round(c.relative_humidity_2m)+'% · Wind '+Math.round(c.wind_speed_10m)+' km/h</div><div class="weather-days">'+d.time.map((day,i)=>'<span><b>'+new Date(day+'T12:00:00').toLocaleDateString(undefined,{weekday:'short'})+'</b><br>'+Math.round(d.temperature_2m_max[i])+'° / '+Math.round(d.temperature_2m_min[i])+'°<br>🌧 '+(d.precipitation_probability_max[i]??0)+'%</span>').join('')+'</div>'}catch(e){box.innerHTML='<b>Kampala, Uganda</b><div class="muted">Live weather is temporarily unavailable. Tap to open the full weather centre or check your connection.</div>'}}
 function dashboard(){
  let due=db.tasks.filter(t=>!t.done&&t.date>=today()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,5);
@@ -476,42 +490,7 @@ render();
 })();
 
 
-// Long-press any dashboard widget to choose its shape. Sizes are saved on this device.
-(function enableLongPressWidgetResizing(){
-  const grid=document.querySelector('.widget-grid');
-  if(!grid)return;
-  const sizeClasses=['size-small','size-medium','size-wide','size-tall'];
-  const storageKey='myFarmLedgerWidgetSizesV1';
-  let saved={};try{saved=JSON.parse(localStorage.getItem(storageKey)||'{}')||{}}catch{}
-  const tiles=[...grid.querySelectorAll('.widget-panel')];
-  tiles.forEach((tile,index)=>{
-    const key=[...tile.classList].find(c=>c.startsWith('widget-')&&c!=='widget-panel')||('widget-'+index);
-    if(sizeClasses.includes(saved[key]))tile.classList.add(saved[key]);
-    let timer=null,openedByHold=false,startX=0,startY=0;
-    const closeMenu=()=>{tile.querySelector('.resize-menu')?.remove();tile.classList.remove('resizing')};
-    const showMenu=()=>{
-      closeMenu();openedByHold=true;tile.classList.add('resizing');
-      const menu=document.createElement('div');menu.className='resize-menu';menu.setAttribute('role','group');menu.setAttribute('aria-label','Resize widget');
-      const title=document.createElement('span');title.className='resize-title';title.textContent='Widget shape';menu.appendChild(title);
-      [['Small','size-small'],['Medium','size-medium'],['Wide','size-wide'],['Tall','size-tall'],['Reset','reset']].forEach(([label,size])=>{
-        const b=document.createElement('button');b.type='button';b.textContent=label;
-        b.addEventListener('click',ev=>{ev.stopPropagation();sizeClasses.forEach(c=>tile.classList.remove(c));if(size!=='reset')tile.classList.add(size);saved[key]=size==='reset'?'':size;try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{}closeMenu();});menu.appendChild(b);
-      });
-      const done=document.createElement('button');done.type='button';done.textContent='Done';done.addEventListener('click',ev=>{ev.stopPropagation();closeMenu()});menu.appendChild(done);
-      tile.appendChild(menu);
-    };
-    tile.addEventListener('pointerdown',ev=>{
-      if(ev.target.closest('button,a,input,select,textarea,.resize-menu'))return;
-      startX=ev.clientX;startY=ev.clientY;openedByHold=false;
-      timer=setTimeout(showMenu,600);
-    });
-    tile.addEventListener('pointermove',ev=>{if(timer&&(Math.abs(ev.clientX-startX)>12||Math.abs(ev.clientY-startY)>12)){clearTimeout(timer);timer=null}});
-    ['pointerup','pointercancel','pointerleave'].forEach(name=>tile.addEventListener(name,()=>{if(timer){clearTimeout(timer);timer=null}}));
-    tile.addEventListener('contextmenu',ev=>{if(!ev.target.closest('button,a,input,select,textarea,.resize-menu')){ev.preventDefault();showMenu()}});
-    tile.addEventListener('click',ev=>{if(ev.target.closest('.resize-menu'))return;if(tile.querySelector('.resize-menu')&&!ev.target.closest('button,a')){closeMenu()}});
-  });
-  document.addEventListener('pointerdown',ev=>{if(!ev.target.closest('.widget-panel .resize-menu'))grid.querySelectorAll('.widget-panel .resize-menu').forEach(m=>{m.remove();m.closest('.widget-panel')?.classList.remove('resizing')})});
-})();
+// Manual drag/resize is initialized after dashboard widgets are rendered by wireDashboardWidgets().
 
 </script>
 
